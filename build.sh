@@ -22,7 +22,8 @@ rm -rf build
 mkdir -p build/classes build/dex
 
 "$JDK/bin/javac" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$AJ" -d build/classes \
-    src/ru/hermes/blescan/MainActivity.java src/ru/hermes/blescan/ChartView.java 2>&1 | grep -viE "bootstrap|warning|^Note:" || true
+    src/ru/hermes/blescan/MainActivity.java src/ru/hermes/blescan/ChartView.java \
+    src/ru/hermes/blescan/KeepAliveService.java 2>&1 | grep -viE "bootstrap|warning|^Note:" || true
 
 "$BT/d8.bat" --min-api 21 --lib "$AJ" --output build/dex $(find build/classes -name "*.class") 2>&1 | tail -2
 

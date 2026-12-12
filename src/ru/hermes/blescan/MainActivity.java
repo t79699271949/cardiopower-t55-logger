@@ -1386,12 +1386,13 @@ public class MainActivity extends Activity {
     // ---------- интерфейс (CHG-5) ----------
     private LinearLayout paneNow, paneHist, histBox, sessionBox;
     private View scrollDev, histScroll;
-    private TextView btnNow, btnHist, btnDev, btnRec, btnBack;
+    private TextView btnNow, btnHist, btnDev, btnRec, btnBack, btnSwitch;
     private TextView tvSpeed, tvUnit, tvStats, tvStatus, tvSession;
     private ChartView chart, chartS;
     private final float[] liveSeries = new float[1800];
     private int liveLen = 0;
     private volatile int recLastHr = 0;
+    private long lastNotifTick = 0;
 
     private TextView tabButton(String s) {
         TextView t = new TextView(this);
@@ -1425,10 +1426,39 @@ public class MainActivity extends Activity {
                             recLastHr > 0 ? String.valueOf(recLastHr) : "—"));
                 }
                 if (tvStatus != null) {
-                    String st = recRunning
-                            ? ("● " + recStatus + (recFile.length() > 0 ? " · " + recFile : ""))
-                            : "○ запись остановлена";
-                    tvStatus.setText(st + "    ·    строк: " + recLines);
+                    long ageMs = recLastTs == 0 ? -1 : (System.currentTimeMillis() - recLastTs);
+                    long ageS = ageMs < 0 ? -1 : ageMs / 1000;
+                    boolean btOn = false;
+                    try { btOn = adapter != null && adapter.isEnabled(); } catch (Exception ignored) {}
+                    String st;
+                    int color;
+                    if (!btOn) {
+                        st = "⚠ Bluetooth выключен — нажми, чтобы включить";
+                        color = 0xFFFFA726;
+                    } else if (!recRunning) {
+                        st = "○ запись остановлена";
+                        color = 0xFF7A8B9A;
+                    } else if (recOut == null) {
+                        st = "● подключено · жду движения полотна";
+                        color = 0xFF35D07F;
+                    } else if (ageS > 10) {
+                        st = "⚠ данные не идут " + ageS + " с";
+                        color = 0xFFFF5252;
+                    } else {
+                        st = String.format(java.util.Locale.US,
+                                "● данные идут · %.1f км/ч · %d:%02d · %d строк",
+                                recLastSpeed, recLastElapsed / 60, recLastElapsed % 60, recLines);
+                        color = 0xFF35D07F;
+                    }
+                    tvStatus.setText(st);
+                    tvStatus.setTextColor(color);
+                    if (recRunning) {
+                        long nowS = System.currentTimeMillis() / 5000;
+                        if (nowS != lastNotifTick) {
+                            lastNotifTick = nowS;
+                            KeepAliveService.update(MainActivity.this, st);
+                        }
+                    }
                 }
                 if (btnRec != null) btnRec.setText(recRunning ? "Пауза записи" : "Начать запись");
                 if (recRunning) {
@@ -1681,6 +1711,7 @@ public class MainActivity extends Activity {
     private String recStart(String mac, boolean auto) {
         if (recRunning) return "{\"error\":\"уже идёт запись\",\"file\":\"" + esc(recFile) + "\"}";
         log("REC", "старт записи: mac=" + mac + " auto=" + auto);
+        KeepAliveService.start(this, "● запись · ожидаю данные");
         recRunning = true;
         autoMode = auto;
         recStatus = auto ? "auto: жду движения" : "starting";
@@ -1790,6 +1821,7 @@ public class MainActivity extends Activity {
 
     private String recStop() {
         log("REC", "остановка записи, строк=" + recLines + ", файл=" + recFile);
+        KeepAliveService.stop(this);
         recRunning = false;
         autoMode = false;
         recStatus = "stopped";
@@ -1877,12 +1909,11 @@ public class MainActivity extends Activity {
         header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         top.addView(header, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        btnNow = tabButton("Сейчас");
+        btnNow = tabButton("Тренировка");
         btnHist = tabButton("История");
         btnDev = tabButton("BT");
         top.addView(btnNow);
         top.addView(btnHist);
-        top.addView(btnDev);
         root.addView(top);
 
         // ---- контейнер экранов ----
@@ -1918,8 +1949,15 @@ public class MainActivity extends Activity {
         paneNow.addView(chart, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
         btnRec = tabButton("Пауза записи");
-        paneNow.addView(btnRec);
+        actions.addView(btnRec, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        btnSwitch = tabButton("Сменить дорожку");
+        actions.addView(btnSwitch, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        paneNow.addView(actions);
         content.addView(paneNow);
 
         // экран «История»
@@ -1962,9 +2000,16 @@ public class MainActivity extends Activity {
         // ---- подвал ----
         tvStatus = new TextView(this);
         tvStatus.setTextColor(0xFF7A8B9A);
-        tvStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tvStatus.setPadding(0, 8, 0, 0);
-        root.addView(tvStatus);
+        tvStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tvStatus.setPadding(0, 0, 0, 10);
+        tvStatus.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    if (adapter != null && !adapter.isEnabled()) adapter.enable();
+                } catch (Exception ignored) {}
+            }
+        });
+        paneNow.addView(tvStatus, 0);
 
         setContentView(root);
 
@@ -1975,6 +2020,9 @@ public class MainActivity extends Activity {
             public void onClick(View v) { showPane(1); refreshHistory(); }
         });
         btnDev.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showPane(2); }
+        });
+        btnSwitch.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { showPane(2); }
         });
         btnRec.setOnClickListener(new View.OnClickListener() {
@@ -2059,9 +2107,13 @@ public class MainActivity extends Activity {
                         e.ble ? "BLE" : "классика",
                         fresh ? "" : "  (устарело)"));
             }
-            header.setText("видимых: " + alive + " из " + rows.size()
-                    + "\nHTTP: порт " + HTTP_PORT + " ( / — JSON, /text — текстом )");
-            list.setText(sb.toString());
+            StringBuilder head = new StringBuilder();
+            head.append("Видимых устройств: ").append(alive).append(" из ").append(rows.size())
+                .append("\nНажми на дорожку, чтобы выбрать её для записи")
+                .append("\nHTTP: порт ").append(HTTP_PORT);
+            if (list != null) {
+                list.setText(head.toString() + "\n\n" + sb.toString());
+            }
             handler.postDelayed(this, 1000);
         }
     };
