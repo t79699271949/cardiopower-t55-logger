@@ -1385,14 +1385,45 @@ public class MainActivity extends Activity {
 
     // ---------- интерфейс (CHG-5) ----------
     private LinearLayout paneNow, paneHist, histBox, sessionBox;
+    private LinearLayout statusBox, statusBtns;
     private View scrollDev, histScroll;
     private TextView btnNow, btnHist, btnDev, btnRec, btnBack, btnSwitch;
+    private TextView btnBt, btnRescan, btnChoose;
+    private TextView btnChSpeed, btnChIncl, btnChPace;
+    private TextView cellTime, cellDist, cellIncl, cellKcal, cellHr, cellAvg;
+    private TextView tvDetail, tvSummary;
     private TextView tvSpeed, tvUnit, tvStats, tvStatus, tvSession;
     private ChartView chart, chartS;
     private final float[] liveSeries = new float[1800];
+    private final float[] liveInclSeries = new float[1800];
+    private final float[] livePaceSeries = new float[1800];
     private int liveLen = 0;
+    private int chartMode = 0; // 0 скорость, 1 наклон, 2 темп
     private volatile int recLastHr = 0;
+    private volatile int recStartDist = -1;
+    private volatile int recStartElapsed = -1;
     private long lastNotifTick = 0;
+
+    private TextView cellView() {
+        TextView t = new TextView(this);
+        t.setTextColor(0xFFD7E4F0);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        t.setPadding(10, 8, 10, 8);
+        t.setBackgroundColor(0xFF161D24);
+        return t;
+    }
+
+    private LinearLayout.LayoutParams cellLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(3, 3, 3, 3);
+        return lp;
+    }
+
+    private void setCell(TextView tv, String value, String caption) {
+        if (tv == null) return;
+        tv.setText(value + "\n" + caption);
+    }
 
     private TextView tabButton(String s) {
         TextView t = new TextView(this);
@@ -1417,61 +1448,137 @@ public class MainActivity extends Activity {
     private final Runnable uiTick = new Runnable() {
         public void run() {
             try {
-                if (tvSpeed != null) tvSpeed.setText(String.format(java.util.Locale.US, "%.1f", recLastSpeed));
-                if (tvStats != null) {
-                    int mins = recLastElapsed / 60, secs = recLastElapsed % 60;
-                    tvStats.setText(String.format(java.util.Locale.US,
-                            "наклон %.1f %%    дистанция %.2f км\nвремя %d:%02d    калории %d    пульс %s",
-                            recLastIncl, recLastDist / 1000.0, mins, secs, recLastKcal,
-                            recLastHr > 0 ? String.valueOf(recLastHr) : "—"));
+                long ageMs = recLastTs == 0 ? -1 : (System.currentTimeMillis() - recLastTs);
+                long ageS = ageMs < 0 ? -1 : ageMs / 1000;
+                boolean btOn = false;
+                try { btOn = adapter != null && adapter.isEnabled(); } catch (Exception ignored) {}
+
+                // ---- полоса статуса ----
+                String st;
+                String detail = "";
+                int color;
+                boolean problem = false;
+
+                if (!btOn) {
+                    st = "⚠ Bluetooth выключен";
+                    detail = "Без Bluetooth дорожку не найти. Включи его — поиск начнётся сразу.";
+                    color = 0xFFFFA726;
+                    problem = true;
+                } else if (!recRunning) {
+                    st = "○ запись остановлена";
+                    detail = "Нажми «Начать запись», чтобы вести тренировку.";
+                    color = 0xFF7A8B9A;
+                } else if (recOut == null) {
+                    st = "● подключено · жду движения полотна";
+                    detail = "Дорожка на связи. Нажми START на консоли — запись начнётся сама.";
+                    color = 0xFF35D07F;
+                } else if (ageS > 10) {
+                    st = "⚠ данные не идут " + ageS + " с";
+                    detail = "Связь с дорожкой есть, но пакеты не приходят. Проверь, что полотно не остановлено, или нажми «Искать заново».";
+                    color = 0xFFFF5252;
+                    problem = true;
+                } else {
+                    st = String.format(java.util.Locale.US,
+                            "● данные идут · %.1f км/ч · %d:%02d",
+                            recLastSpeed, recLastElapsed / 60, recLastElapsed % 60);
+                    color = 0xFF35D07F;
                 }
                 if (tvStatus != null) {
-                    long ageMs = recLastTs == 0 ? -1 : (System.currentTimeMillis() - recLastTs);
-                    long ageS = ageMs < 0 ? -1 : ageMs / 1000;
-                    boolean btOn = false;
-                    try { btOn = adapter != null && adapter.isEnabled(); } catch (Exception ignored) {}
-                    String st;
-                    int color;
-                    if (!btOn) {
-                        st = "⚠ Bluetooth выключен — нажми, чтобы включить";
-                        color = 0xFFFFA726;
-                    } else if (!recRunning) {
-                        st = "○ запись остановлена";
-                        color = 0xFF7A8B9A;
-                    } else if (recOut == null) {
-                        st = "● подключено · жду движения полотна";
-                        color = 0xFF35D07F;
-                    } else if (ageS > 10) {
-                        st = "⚠ данные не идут " + ageS + " с";
-                        color = 0xFFFF5252;
-                    } else {
-                        st = String.format(java.util.Locale.US,
-                                "● данные идут · %.1f км/ч · %d:%02d · %d строк",
-                                recLastSpeed, recLastElapsed / 60, recLastElapsed % 60, recLines);
-                        color = 0xFF35D07F;
-                    }
                     tvStatus.setText(st);
                     tvStatus.setTextColor(color);
-                    if (recRunning) {
-                        long nowS = System.currentTimeMillis() / 5000;
-                        if (nowS != lastNotifTick) {
-                            lastNotifTick = nowS;
-                            KeepAliveService.update(MainActivity.this, st);
-                        }
-                    }
                 }
+                if (tvDetail != null) {
+                    tvDetail.setText(detail);
+                    tvDetail.setVisibility(detail.length() > 0 ? View.VISIBLE : View.GONE);
+                }
+                if (statusBtns != null) {
+                    statusBtns.setVisibility(problem ? View.VISIBLE : View.GONE);
+                }
+                if (btnBt != null) {
+                    btnBt.setVisibility(!btOn ? View.VISIBLE : View.GONE);
+                }
+                if (btnRescan != null) {
+                    btnRescan.setVisibility(btOn && problem ? View.VISIBLE : View.GONE);
+                }
+                if (btnChoose != null) {
+                    btnChoose.setVisibility(btOn ? View.VISIBLE : View.GONE);
+                }
+
+                // ---- главная цифра и сетка ----
+                if (tvSpeed != null) {
+                    tvSpeed.setText(String.format(java.util.Locale.US, "%.1f", recLastSpeed));
+                    tvSpeed.setTextColor(recLastSpeed > 0 ? 0xFF35D07F : 0xFF5A6B7A);
+                }
+                int mins = recLastElapsed / 60, secs = recLastElapsed % 60;
+                int trainSec = (recStartElapsed >= 0 && recLastElapsed >= recStartElapsed)
+                        ? (recLastElapsed - recStartElapsed) : recLastElapsed;
+                setCell(cellTime, String.format(java.util.Locale.US, "%d:%02d", trainSec / 60, trainSec % 60), "время");
+                double distKm = (recStartDist >= 0 && recLastDist >= recStartDist)
+                        ? (recLastDist - recStartDist) / 1000.0 : 0;
+                setCell(cellDist, String.format(java.util.Locale.US, "%.2f", distKm), "км за тренировку");
+                setCell(cellIncl, String.format(java.util.Locale.US, "%.1f", recLastIncl), "наклон, %");
+                setCell(cellKcal, String.valueOf(recLastKcal), "ккал");
+                setCell(cellHr, recLastHr > 0 ? String.valueOf(recLastHr) : "—", "пульс");
+                double avg = trainSec > 0 && recStartDist >= 0 && recLastDist >= recStartDist
+                        ? ((recLastDist - recStartDist) / 1000.0) / (trainSec / 3600.0) : 0;
+                setCell(cellAvg, String.format(java.util.Locale.US, "%.1f", avg), "средняя");
+
                 if (btnRec != null) btnRec.setText(recRunning ? "Пауза записи" : "Начать запись");
+
+                // ---- серии графика ----
                 if (recRunning) {
-                    if (liveLen < liveSeries.length) liveSeries[liveLen++] = (float) recLastSpeed;
-                    else {
+                    double pace = recLastSpeed > 0 ? 60.0 / recLastSpeed : 0;
+                    if (liveLen < liveSeries.length) {
+                        liveSeries[liveLen] = (float) recLastSpeed;
+                        liveInclSeries[liveLen] = (float) recLastIncl;
+                        livePaceSeries[liveLen] = (float) pace;
+                        liveLen++;
+                    } else {
                         System.arraycopy(liveSeries, 1, liveSeries, 0, liveSeries.length - 1);
+                        System.arraycopy(liveInclSeries, 1, liveInclSeries, 0, liveInclSeries.length - 1);
+                        System.arraycopy(livePaceSeries, 1, livePaceSeries, 0, livePaceSeries.length - 1);
                         liveSeries[liveSeries.length - 1] = (float) recLastSpeed;
+                        liveInclSeries[liveInclSeries.length - 1] = (float) recLastIncl;
+                        livePaceSeries[livePaceSeries.length - 1] = (float) pace;
                     }
                 }
-                if (chart != null) {
-                    float[] arr = new float[liveLen];
-                    System.arraycopy(liveSeries, 0, arr, 0, liveLen);
-                    chart.setData(arr, recFile.length() > 0 ? recFile : "текущая тренировка", "км/ч");
+                float[] src;
+                String unit, cap;
+                if (chartMode == 0) { src = liveSeries; unit = "км/ч"; cap = "скорость, км/ч"; }
+                else if (chartMode == 1) { src = liveInclSeries; unit = "%"; cap = "наклон, %"; }
+                else { src = livePaceSeries; unit = "мин/км"; cap = "темп, мин/км"; }
+                float[] arr = new float[liveLen];
+                System.arraycopy(src, 0, arr, 0, liveLen);
+                if (chart != null) chart.setData(arr, cap, unit);
+
+                if (tvSummary != null) {
+                    float mx = 0, sum = 0;
+                    int cnt = 0;
+                    for (int i = 0; i < liveLen; i++) {
+                        float v = src[i];
+                        if (chartMode == 2 && v <= 0) continue;
+                        if (v > mx) mx = v;
+                        sum += v;
+                        cnt++;
+                    }
+                    if (cnt > 0) {
+                        tvSummary.setText(String.format(java.util.Locale.US,
+                                "ср. %.1f · макс %.1f %s", sum / cnt, mx, unit));
+                    } else {
+                        tvSummary.setText("");
+                    }
+                    int bg = 0xFF1B232C, on = 0xFF2C6E49;
+                    if (btnChSpeed != null) btnChSpeed.setBackgroundColor(chartMode == 0 ? on : bg);
+                    if (btnChIncl != null) btnChIncl.setBackgroundColor(chartMode == 1 ? on : bg);
+                    if (btnChPace != null) btnChPace.setBackgroundColor(chartMode == 2 ? on : bg);
+                }
+
+                if (recRunning) {
+                    long nowS = System.currentTimeMillis() / 5000;
+                    if (nowS != lastNotifTick) {
+                        lastNotifTick = nowS;
+                        KeepAliveService.update(MainActivity.this, st);
+                    }
                 }
             } catch (Exception ignored) {}
             handler.postDelayed(this, 1000);
@@ -1646,6 +1753,8 @@ public class MainActivity extends Activity {
             boolean fresh = !f.exists() || f.length() == 0;
             recOut = new java.io.FileOutputStream(f, true);
             recFile = f.getName();
+            recStartDist = -1;
+            recStartElapsed = -1;
             log("REC", "файл открыт: " + recFile + (fresh ? " (новый)" : " (продолжение)"));
             if (fresh) {
                 recOut.write("ts_iso;elapsed_s;speed_kmh;incline_pct;distance_m;kcal;hr;state\n".getBytes("UTF-8"));
@@ -1699,6 +1808,8 @@ public class MainActivity extends Activity {
             recLastSpeed = speed;
             recLastIncl = incl;
             recLastDist = dist;
+            if (recOut != null && recStartDist < 0) recStartDist = dist;
+            if (recOut != null && recStartElapsed < 0) recStartElapsed = elapsed;
             recLastKcal = kcal == 65535 ? 0 : kcal;
             recLastElapsed = elapsed;
             recLastHr = (hr == 0 || hr == 255) ? 0 : hr;
@@ -1921,34 +2032,106 @@ public class MainActivity extends Activity {
         root.addView(content, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // экран «Сейчас»
+        // экран «Тренировка» — единый дашборд
         paneNow = new LinearLayout(this);
         paneNow.setOrientation(LinearLayout.VERTICAL);
+
+        // 1. полоса статуса (разворачивается при проблеме)
+        statusBox = new LinearLayout(this);
+        statusBox.setOrientation(LinearLayout.VERTICAL);
+        statusBox.setBackgroundColor(0xFF151B22);
+        statusBox.setPadding(14, 10, 14, 10);
+
+        tvStatus = new TextView(this);
+        tvStatus.setTextColor(0xFF7A8B9A);
+        tvStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        statusBox.addView(tvStatus);
+
+        tvDetail = new TextView(this);
+        tvDetail.setTextColor(0xFF9FB3C8);
+        tvDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvDetail.setPadding(0, 6, 0, 0);
+        tvDetail.setVisibility(View.GONE);
+        statusBox.addView(tvDetail);
+
+        statusBtns = new LinearLayout(this);
+        statusBtns.setOrientation(LinearLayout.HORIZONTAL);
+        statusBtns.setPadding(0, 8, 0, 0);
+        statusBtns.setVisibility(View.GONE);
+        btnBt = tabButton("Включить Bluetooth");
+        btnRescan = tabButton("Искать заново");
+        btnChoose = tabButton("Выбрать дорожку");
+        statusBtns.addView(btnBt);
+        statusBtns.addView(btnRescan);
+        statusBtns.addView(btnChoose);
+        statusBox.addView(statusBtns);
+        paneNow.addView(statusBox);
+
+        // 2. главная цифра
+        LinearLayout speedRow = new LinearLayout(this);
+        speedRow.setOrientation(LinearLayout.HORIZONTAL);
+        speedRow.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        speedRow.setPadding(0, 10, 0, 4);
 
         tvSpeed = new TextView(this);
         tvSpeed.setText("—");
         tvSpeed.setTextColor(0xFF35D07F);
-        tvSpeed.setTextSize(TypedValue.COMPLEX_UNIT_SP, 72);
-        tvSpeed.setGravity(Gravity.CENTER_HORIZONTAL);
-        paneNow.addView(tvSpeed);
+        tvSpeed.setTextSize(TypedValue.COMPLEX_UNIT_SP, 68);
+        speedRow.addView(tvSpeed);
 
         tvUnit = new TextView(this);
-        tvUnit.setText("км/ч");
+        tvUnit.setText(" км/ч");
         tvUnit.setTextColor(0xFF7A8B9A);
         tvUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        tvUnit.setGravity(Gravity.CENTER_HORIZONTAL);
-        paneNow.addView(tvUnit);
+        tvUnit.setPadding(4, 0, 0, 14);
+        speedRow.addView(tvUnit);
+        paneNow.addView(speedRow);
 
-        tvStats = new TextView(this);
-        tvStats.setTextColor(0xFFD7E4F0);
-        tvStats.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        tvStats.setPadding(0, 18, 0, 10);
-        paneNow.addView(tvStats);
+        // 3. сетка показателей
+        LinearLayout grid1 = new LinearLayout(this);
+        grid1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout grid2 = new LinearLayout(this);
+        grid2.setOrientation(LinearLayout.HORIZONTAL);
 
+        cellTime = cellView();
+        cellDist = cellView();
+        cellIncl = cellView();
+        cellKcal = cellView();
+        cellHr = cellView();
+        cellAvg = cellView();
+        grid1.addView(cellTime, cellLp());
+        grid1.addView(cellDist, cellLp());
+        grid1.addView(cellIncl, cellLp());
+        grid2.addView(cellKcal, cellLp());
+        grid2.addView(cellHr, cellLp());
+        grid2.addView(cellAvg, cellLp());
+        paneNow.addView(grid1);
+        paneNow.addView(grid2);
+
+        // 4. график
         chart = new ChartView(this);
         paneNow.addView(chart, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        // 5. переключатель графика
+        LinearLayout chartTabs = new LinearLayout(this);
+        chartTabs.setOrientation(LinearLayout.HORIZONTAL);
+        chartTabs.setGravity(Gravity.CENTER_VERTICAL);
+        btnChSpeed = tabButton("скорость");
+        btnChIncl = tabButton("наклон");
+        btnChPace = tabButton("темп");
+        chartTabs.addView(btnChSpeed);
+        chartTabs.addView(btnChIncl);
+        chartTabs.addView(btnChPace);
+        tvSummary = new TextView(this);
+        tvSummary.setTextColor(0xFF9FB3C8);
+        tvSummary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvSummary.setGravity(Gravity.END);
+        chartTabs.addView(tvSummary, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        paneNow.addView(chartTabs);
+
+        // 6. кнопки
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         btnRec = tabButton("Пауза записи");
@@ -2024,6 +2207,32 @@ public class MainActivity extends Activity {
         });
         btnSwitch.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { showPane(2); }
+        });
+        btnBt.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try { if (adapter != null) adapter.enable(); } catch (Exception ignored) {}
+            }
+        });
+        btnRescan.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    log("REC", "переподключение по кнопке «Искать заново»");
+                    recStop();
+                    recStart("5C:B1:DE:C3:A9:E4", true);
+                } catch (Exception ignored) {}
+            }
+        });
+        btnChoose.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showPane(2); }
+        });
+        btnChSpeed.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { chartMode = 0; }
+        });
+        btnChIncl.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { chartMode = 1; }
+        });
+        btnChPace.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { chartMode = 2; }
         });
         btnRec.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {

@@ -14,11 +14,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
     <application
-        android:label="BT RSSI"
+        android:label="Дорожка T55"
         android:debuggable="false">
         <activity
             android:name=".MainActivity"
-            android:label="BT RSSI"
+            android:label="Дорожка T55"
             android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
