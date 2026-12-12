@@ -52,11 +52,17 @@ public class MainActivity extends Activity {
         boolean ble;
         long last;
         String extra;
+        java.util.Set<String> svc;
     }
 
     private final Map<String, Entry> found = new TreeMap<String, Entry>();
     private TextView header;
     private TextView list;
+    private LinearLayout listBox;
+    private static final String PREFS = "blescan";
+    private static final String PREF_MAC = "mac";
+    private static final String PREF_NAME = "mac_name";
+    private static final String DEFAULT_MAC = "5C:B1:DE:C3:A9:E4";
     private BluetoothAdapter adapter;
     private BluetoothLeScanner scanner;
     private Handler handler = new Handler();
@@ -103,7 +109,15 @@ public class MainActivity extends Activity {
         if (name != null && name.trim().length() > 0) e.name = name.trim();
         e.rssi = rssi;
         e.ble = ble;
-        e.extra = extra;
+        if (extra != null && extra.startsWith("ble ")) {
+            if (e.svc == null) e.svc = new java.util.LinkedHashSet<String>();
+            e.svc.add(extra.substring(4).trim().toLowerCase());
+            StringBuilder all = new StringBuilder("ble");
+            for (String u : e.svc) all.append(" ").append(u);
+            e.extra = all.toString();
+        } else {
+            e.extra = extra;
+        }
         e.last = System.currentTimeMillis();
     }
 
@@ -148,6 +162,26 @@ public class MainActivity extends Activity {
                                 } else {
                                     body = recStateJson();
                                 }
+                                type = "application/json; charset=utf-8";
+                            } else if (path.startsWith("/select")) {
+                                String m = stringParam(path, "mac");
+                                String nm = stringParam(path, "name");
+                                if (m == null || m.length() < 17) {
+                                    body = "{\"error\":\"нужен mac\"}";
+                                } else {
+                                    saveMac(m, nm == null ? "" : nm);
+                                    try { recStop(); recStart(m, true); } catch (Exception ignored) {}
+                                    body = "{\"selected\":\"" + esc(m) + "\",\"name\":\""
+                                            + esc(nm == null ? "" : nm) + "\"}";
+                                }
+                                type = "application/json; charset=utf-8";
+                            } else if (path.startsWith("/ui")) {
+                                String p = stringParam(path, "pane");
+                                final int idx = (p == null) ? 0 : Integer.parseInt(p.trim());
+                                runOnUiThread(new Runnable() {
+                                    public void run() { showPane(idx); }
+                                });
+                                body = "{\"pane\":" + idx + "}";
                                 type = "application/json; charset=utf-8";
                             } else if (path.startsWith("/applog")) {
                                 String nm = stringParam(path, "file");
@@ -262,17 +296,55 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    /** Метка типа устройства по рекламным данным (без подключения). */
+    private static String devLabel(Entry e) {
+        String src = e.extra == null ? "" : e.extra.toLowerCase();
+        String nm = e.name == null ? "" : e.name.toLowerCase();
+        boolean fitshow = src.contains("fff0") || src.contains("e0ff")
+                || nm.startsWith("fs-") || nm.startsWith("sw-");
+        boolean looksTreadmill = nm.startsWith("cp ") || nm.startsWith("fs-") || nm.startsWith("sw-");
+        if (fitshow) return " [FitShow]";
+        if (looksTreadmill) return " [дорожка?]";
+        return "";
+    }
+
+    private String savedMac() {
+        String m = null;
+        try {
+            m = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_MAC, null);
+        } catch (Exception ignored) {}
+        return (m == null || m.length() < 17) ? DEFAULT_MAC : m;
+    }
+
+    private String savedName() {
+        try {
+            return getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_NAME, "");
+        } catch (Exception ignored) {}
+        return "";
+    }
+
+    private void saveMac(String mac, String name) {
+        try {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString(PREF_MAC, mac)
+                    .putString(PREF_NAME, name == null ? "" : name)
+                    .apply();
+            log("APP", "выбрана дорожка: " + mac + " (" + name + ")");
+        } catch (Exception ignored) {}
+    }
+
     private String asText() {
         List<Entry> rows = snapshot();
         long now = System.currentTimeMillis();
         StringBuilder sb = new StringBuilder();
         sb.append("BT RSSI: ").append(rows.size()).append(" устройств\n");
         for (Entry e : rows) {
-            sb.append(String.format("%4d dBm  %-22s %-18s %s%s\n",
+            sb.append(String.format("%4d dBm  %-22s %-18s %s%s%s%n",
                     e.rssi,
                     e.name == null ? "(без имени)" : e.name,
                     e.mac,
-                    e.ble ? "BLE" : "classic",
+                    e.ble ? "BLE" : "классика",
+                    devLabel(e),
                     (now - e.last) < 30000 ? "" : "  (устарело)"));
         }
         return sb.toString();
@@ -1719,6 +1791,7 @@ public class MainActivity extends Activity {
     // ---------- логгер тренировок (CHG-4) ----------
     private volatile boolean recRunning = false;
     private volatile boolean autoMode = false;
+    private volatile int recGen = 0;
     private volatile long idleSince = 0;
     private static final long AUTO_STOP_MS = 30000;
     private volatile String recFile = "";
@@ -1830,16 +1903,17 @@ public class MainActivity extends Activity {
         idleSince = 0;
         if (!auto) recOpenFile();
         final String m = mac;
+        final int gen = ++recGen;
         Thread t = new Thread(new Runnable() {
-            public void run() { recLoop(m); }
+            public void run() { recLoop(m, gen); }
         });
         t.setDaemon(true);
         t.start();
         return "{\"status\":\"starting\",\"auto\":" + auto + ",\"file\":\"" + esc(recFile) + "\"}";
     }
 
-    private void recLoop(String mac) {
-        while (recRunning) {
+    private void recLoop(String mac, int gen) {
+        while (recRunning && gen == recGen) {
             BluetoothGatt g = null;
             try {
                 final BluetoothDevice dev = adapter.getRemoteDevice(mac);
@@ -1905,6 +1979,7 @@ public class MainActivity extends Activity {
 
                                 @Override
                                 public void onCharacteristicChanged(BluetoothGatt gg, BluetoothGattCharacteristic c) {
+                                    if (gen != recGen) return; // старая сессия — не пишем
                                     if ("2acd".equals(c.getUuid().toString().substring(4, 8))) {
                                         recWrite(c.getValue());
                                     }
@@ -1933,11 +2008,13 @@ public class MainActivity extends Activity {
     private String recStop() {
         log("REC", "остановка записи, строк=" + recLines + ", файл=" + recFile);
         KeepAliveService.stop(this);
+        recGen++;
         recRunning = false;
         autoMode = false;
         recStatus = "stopped";
         try { if (recOut != null) recOut.close(); } catch (Exception ignored) {}
         recOut = null;
+        recFile = "";
         return recStateJson();
     }
 
@@ -2171,12 +2248,11 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         content.addView(paneHist);
 
-        // экран «BT» (сканер)
-        list = new TextView(this);
-        list.setTextColor(0xFFB8E0FF);
-        list.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        // экран «BT» (сканер + выбор дорожки)
+        listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(this);
-        scroll.addView(list);
+        scroll.addView(listBox);
         scrollDev = scroll;
         content.addView(scroll);
 
@@ -2218,7 +2294,7 @@ public class MainActivity extends Activity {
                 try {
                     log("REC", "переподключение по кнопке «Искать заново»");
                     recStop();
-                    recStart("5C:B1:DE:C3:A9:E4", true);
+                    recStart(savedMac(), true);
                 } catch (Exception ignored) {}
             }
         });
@@ -2237,7 +2313,7 @@ public class MainActivity extends Activity {
         btnRec.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (recRunning) recStop();
-                else recStart("5C:B1:DE:C3:A9:E4", true);
+                else recStart(savedMac(), true);
             }
         });
         btnBack.setOnClickListener(new View.OnClickListener() {
@@ -2265,7 +2341,7 @@ public class MainActivity extends Activity {
 
         // автологгер: пишем тренировку, как только полотно пошло (CHG-4)
         try {
-            recStart("5C:B1:DE:C3:A9:E4", true);
+            recStart(savedMac(), true);
         } catch (Exception ignored) {}
         startScan();
         handler.post(render);
@@ -2295,6 +2371,63 @@ public class MainActivity extends Activity {
         }, 20000);
     }
 
+    private long lastListBuild = 0;
+
+    private void rebuildDeviceList(List<Entry> rows, long now, String head) {
+        if (listBox == null || now - lastListBuild < 1500) return;
+        lastListBuild = now;
+        String cur = savedMac();
+        listBox.removeAllViews();
+
+        TextView h = new TextView(this);
+        h.setText(head);
+        h.setTextColor(0xFF7A8B9A);
+        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        h.setPadding(8, 8, 8, 14);
+        listBox.addView(h);
+
+        if (rows.isEmpty()) {
+            TextView t = new TextView(this);
+            t.setText("Пока ничего не найдено…");
+            t.setTextColor(0xFF7A8B9A);
+            t.setPadding(8, 8, 8, 8);
+            listBox.addView(t);
+            return;
+        }
+
+        for (Entry e : rows) {
+            boolean sel = e.mac != null && e.mac.equalsIgnoreCase(cur);
+            String label = devLabel(e).trim();
+            TextView t = new TextView(this);
+            t.setText((e.name == null ? "(без имени)" : e.name)
+                    + (label.length() > 0 ? "   " + label : "")
+                    + "\n" + e.mac + " · " + e.rssi + " dBm"
+                    + (sel ? "   ✓ выбрана" : ""));
+            t.setTextColor(sel ? 0xFF35D07F : 0xFFD7E4F0);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            t.setPadding(12, 12, 12, 12);
+            t.setBackgroundColor(sel ? 0xFF1D2E22 : 0xFF161D24);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = 6;
+            t.setLayoutParams(lp);
+            final String mac = e.mac;
+            final String nm = e.name;
+            t.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    saveMac(mac, nm);
+                    try {
+                        recStop();
+                        recStart(mac, true);
+                    } catch (Exception ignored) {}
+                    showPane(0);
+                }
+            });
+            listBox.addView(t);
+        }
+    }
+
     private final Runnable render = new Runnable() {
         public void run() {
             List<Entry> rows = new ArrayList<Entry>(found.values());
@@ -2309,19 +2442,20 @@ public class MainActivity extends Activity {
             for (Entry e : rows) {
                 boolean fresh = now - e.last < 30000;
                 if (fresh) alive++;
-                sb.append(String.format("%4d dBm  %-22s %-18s %s%s%n",
+                sb.append(String.format("%4d dBm  %-22s %-18s %s%s%s%n",
                         e.rssi,
                         e.name == null ? "(без имени)" : trunc(e.name, 22),
                         e.mac,
                         e.ble ? "BLE" : "классика",
+                        devLabel(e),
                         fresh ? "" : "  (устарело)"));
             }
             StringBuilder head = new StringBuilder();
             head.append("Видимых устройств: ").append(alive).append(" из ").append(rows.size())
                 .append("\nНажми на дорожку, чтобы выбрать её для записи")
                 .append("\nHTTP: порт ").append(HTTP_PORT);
-            if (list != null) {
-                list.setText(head.toString() + "\n\n" + sb.toString());
+            if (listBox != null) {
+                rebuildDeviceList(rows, now, head.toString());
             }
             handler.postDelayed(this, 1000);
         }

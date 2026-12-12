@@ -152,15 +152,22 @@ class RecordTests(unittest.TestCase):
         time.sleep(1)
 
     def test_20_start_creates_file(self):
-        name = latest_csv_name()
         code, data = api("/rec/start" + ("?mac=" + MAC if MAC else ""))
         self.assertEqual(code, 200)
-        self.assertIn("starting", json.dumps(data).lower() + " starting")
+        self.assertIn("starting", json.dumps(data).lower())
         time.sleep(6)
         code, state = api("/rec/state")
         self.assertTrue(state.get("recording"), "запись не включилась")
-        self.assertTrue(state.get("file"), "файл не создан")
-        self.assertNotEqual(state.get("file"), name, "файл не новый")
+        name = state.get("file")
+        self.assertTrue(name, "файл не создан")
+        # файл назван по минуте: два старта в одну минуту дают одно имя и дозапись —
+        # поэтому проверяем, что файл есть в списке и в нём есть строки
+        _, listing = api("/log")
+        names = [f["name"] for f in listing.get("files", [])]
+        self.assertIn(name, names, "файла нет в списке сессий")
+        _, content = api("/log?name=" + name)
+        _, rows = parse_csv(content.get("csv", ""))
+        self.assertGreater(len(rows), 0, "в файле нет строк")
 
     def test_21_rows_grow(self):
         api("/rec/start" + ("?mac=" + MAC if MAC else ""))
@@ -262,6 +269,31 @@ class NegativeTests(unittest.TestCase):
         self.assertIsInstance(data, (dict, str))
 
 
+# ------------------------------------------------------------- выбор
+
+class SelectTests(unittest.TestCase):
+    """Выбор дорожки и переключение экранов."""
+
+    def test_50_select_without_mac(self):
+        code, data = api("/select")
+        self.assertIn("error", json.dumps(data).lower())
+
+    def test_51_select_saves_mac(self):
+        if not MAC:
+            self.skipTest("нужен --mac")
+        code, data = api("/select?mac={}&name=TEST".format(MAC))
+        self.assertEqual(code, 200)
+        body = json.dumps(data).lower()
+        self.assertIn(MAC.lower(), body)
+        self.assertIn("selected", body)
+
+    def test_52_ui_pane_switch(self):
+        code, data = api("/ui?pane=1")
+        self.assertEqual(code, 200)
+        self.assertEqual(data.get("pane"), 1)
+        api("/ui?pane=0")
+
+
 # ---------------------------------------------------------------- logs
 
 class LogTests(unittest.TestCase):
@@ -306,7 +338,7 @@ def main():
 
     loader = unittest.TestLoader()
     suite = unittest.TestSuite()
-    for cls in (SmokeTests, BluetoothTests, RecordTests, NegativeTests, LogTests):
+    for cls in (SmokeTests, BluetoothTests, RecordTests, NegativeTests, SelectTests, LogTests):
         suite.addTests(loader.loadTestsFromTestCase(cls))
 
     runner = unittest.TextTestRunner(verbosity=2 if args.verbose else 1)
