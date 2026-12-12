@@ -107,9 +107,12 @@ class SmokeTests(unittest.TestCase):
 
 # ----------------------------------------------------------- functional
 
-@unittest.skipUnless(MAC, "нужен --mac для тестов Bluetooth")
 class BluetoothTests(unittest.TestCase):
     """Работа с конкретной дорожкой: GATT, FTMS, вендорский канал."""
+
+    def setUp(self):
+        if not MAC:
+            self.skipTest("нужен --mac для тестов Bluetooth")
 
     def test_10_gatt_has_ftms_and_vendor(self):
         code, data = api("/gatt?mac=" + MAC)
