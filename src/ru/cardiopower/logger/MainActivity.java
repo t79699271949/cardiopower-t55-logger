@@ -1,4 +1,4 @@
-package ru.hermes.blescan;
+package ru.cardiopower.logger;
 
 import android.app.Activity;
 import android.bluetooth.BluetoothGatt;
@@ -1474,6 +1474,7 @@ public class MainActivity extends Activity {
     private volatile int recLastHr = 0;
     private volatile int recStartDist = -1;
     private volatile int recStartElapsed = -1;
+    private volatile int recStartKcal = -1;
     private long lastNotifTick = 0;
 
     private TextView cellView() {
@@ -1524,6 +1525,8 @@ public class MainActivity extends Activity {
                 long ageS = ageMs < 0 ? -1 : ageMs / 1000;
                 boolean btOn = false;
                 try { btOn = adapter != null && adapter.isEnabled(); } catch (Exception ignored) {}
+                int trainSecNow = (recStartElapsed >= 0 && recLastElapsed >= recStartElapsed)
+                        ? (recLastElapsed - recStartElapsed) : 0;
 
                 // ---- полоса статуса ----
                 String st;
@@ -1552,7 +1555,7 @@ public class MainActivity extends Activity {
                 } else {
                     st = String.format(java.util.Locale.US,
                             "● данные идут · %.1f км/ч · %d:%02d",
-                            recLastSpeed, recLastElapsed / 60, recLastElapsed % 60);
+                            recLastSpeed, trainSecNow / 60, trainSecNow % 60);
                     color = 0xFF35D07F;
                 }
                 if (tvStatus != null) {
@@ -1582,14 +1585,14 @@ public class MainActivity extends Activity {
                     tvSpeed.setTextColor(recLastSpeed > 0 ? 0xFF35D07F : 0xFF5A6B7A);
                 }
                 int mins = recLastElapsed / 60, secs = recLastElapsed % 60;
-                int trainSec = (recStartElapsed >= 0 && recLastElapsed >= recStartElapsed)
-                        ? (recLastElapsed - recStartElapsed) : recLastElapsed;
+                int trainSec = trainSecNow;
                 setCell(cellTime, String.format(java.util.Locale.US, "%d:%02d", trainSec / 60, trainSec % 60), "время");
                 double distKm = (recStartDist >= 0 && recLastDist >= recStartDist)
                         ? (recLastDist - recStartDist) / 1000.0 : 0;
                 setCell(cellDist, String.format(java.util.Locale.US, "%.2f", distKm), "км за тренировку");
                 setCell(cellIncl, String.format(java.util.Locale.US, "%.1f", recLastIncl), "наклон, %");
-                setCell(cellKcal, String.valueOf(recLastKcal), "ккал");
+                setCell(cellKcal, String.valueOf((recStartKcal >= 0 && recLastKcal >= recStartKcal)
+                        ? recLastKcal - recStartKcal : 0), "ккал");
                 setCell(cellHr, recLastHr > 0 ? String.valueOf(recLastHr) : "—", "пульс");
                 double avg = trainSec > 0 && recStartDist >= 0 && recLastDist >= recStartDist
                         ? ((recLastDist - recStartDist) / 1000.0) / (trainSec / 3600.0) : 0;
@@ -1828,6 +1831,7 @@ public class MainActivity extends Activity {
             recFile = f.getName();
             recStartDist = -1;
             recStartElapsed = -1;
+            recStartKcal = -1;
             log("REC", "файл открыт: " + recFile + (fresh ? " (новый)" : " (продолжение)"));
             if (fresh) {
                 recOut.write("ts_iso;elapsed_s;speed_kmh;incline_pct;distance_m;kcal;hr;state\n".getBytes("UTF-8"));
@@ -1883,6 +1887,7 @@ public class MainActivity extends Activity {
             recLastDist = dist;
             if (recOut != null && recStartDist < 0) recStartDist = dist;
             if (recOut != null && recStartElapsed < 0) recStartElapsed = elapsed;
+            if (recOut != null && recStartKcal < 0 && kcal != 65535) recStartKcal = kcal;
             recLastKcal = kcal == 65535 ? 0 : kcal;
             recLastElapsed = elapsed;
             recLastHr = (hr == 0 || hr == 255) ? 0 : hr;

@@ -22,8 +22,8 @@ rm -rf build
 mkdir -p build/classes build/dex
 
 "$JDK/bin/javac" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$AJ" -d build/classes \
-    src/ru/hermes/blescan/MainActivity.java src/ru/hermes/blescan/ChartView.java \
-    src/ru/hermes/blescan/KeepAliveService.java 2>&1 | grep -viE "bootstrap|warning|^Note:" || true
+    src/ru/cardiopower/logger/MainActivity.java src/ru/cardiopower/logger/ChartView.java \
+    src/ru/cardiopower/logger/KeepAliveService.java 2>&1 | grep -viE "bootstrap|warning|^Note:" || true
 
 "$BT/d8.bat" --min-api 21 --lib "$AJ" --output build/dex $(find build/classes -name "*.class") 2>&1 | tail -2
 
@@ -56,6 +56,6 @@ if [ -n "$DEV" ]; then
     APK_PATH="$PWD/build/bt_rssi.apk"
     command -v cygpath >/dev/null 2>&1 && APK_PATH="$(cygpath -w "$APK_PATH")"
     "$ADB" -s "$DEV" install -r "$APK_PATH" 2>&1 | tail -1
-    "$ADB" -s "$DEV" shell "am force-stop ru.hermes.blescan; am start -n ru.hermes.blescan/.MainActivity" >/dev/null 2>&1
+    "$ADB" -s "$DEV" shell "am force-stop ru.cardiopower.logger; am start -n ru.cardiopower.logger/.MainActivity" >/dev/null 2>&1
     echo "установлено и запущено на $DEV"
 fi

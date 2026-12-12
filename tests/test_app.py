@@ -113,6 +113,14 @@ class BluetoothTests(unittest.TestCase):
     def setUp(self):
         if not MAC:
             self.skipTest("нужен --mac для тестов Bluetooth")
+        # активная запись держит GATT-соединение — диагностика не сможет подключиться второй раз
+        api("/rec/stop")
+        time.sleep(2)
+
+    def tearDown(self):
+        if MAC:
+            api("/rec/auto?on=1&mac=" + MAC)
+            time.sleep(1)
 
     def test_10_gatt_has_ftms_and_vendor(self):
         code, data = api("/gatt?mac=" + MAC)

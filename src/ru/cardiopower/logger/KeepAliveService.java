@@ -1,4 +1,4 @@
-package ru.hermes.blescan;
+package ru.cardiopower.logger;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
