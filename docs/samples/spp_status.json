@@ -1,0 +1,1 @@
+{"mac":"93:E6:A5:0B:6A:22","diag":[{"insecure":"java.io.IOException: read failed, socket might closed or timeout, read ret: -1"},{"err":"java.io.IOException: read failed, socket might closed or timeout, read ret: -1"}],"rx":[]}

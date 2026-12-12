@@ -1,0 +1,80 @@
+{
+  "source": "/ftms от 2026-12-12, планшет P021",
+  "packets": [
+    {
+      "hex": "8c056400c60200000000003200ffffff00090a",
+      "decoded": {
+        "flags": "0x058c",
+        "speed_kmh": 1.0,
+        "distance_m": 710,
+        "incline_pct": 0.0,
+        "ramp_deg": 0.0,
+        "kcal_total": 50,
+        "kcal_per_hour": 65535,
+        "kcal_per_min": 255,
+        "heart_rate": null,
+        "elapsed_s": 2569
+      }
+    },
+    {
+      "hex": "8c056400c60200000000003200ffffff000a0a",
+      "decoded": {
+        "flags": "0x058c",
+        "speed_kmh": 1.0,
+        "distance_m": 710,
+        "incline_pct": 0.0,
+        "ramp_deg": 0.0,
+        "kcal_total": 50,
+        "kcal_per_hour": 65535,
+        "kcal_per_min": 255,
+        "heart_rate": null,
+        "elapsed_s": 2570
+      }
+    },
+    {
+      "hex": "8c056400c60200000000003200ffffff000b0a",
+      "decoded": {
+        "flags": "0x058c",
+        "speed_kmh": 1.0,
+        "distance_m": 710,
+        "incline_pct": 0.0,
+        "ramp_deg": 0.0,
+        "kcal_total": 50,
+        "kcal_per_hour": 65535,
+        "kcal_per_min": 255,
+        "heart_rate": null,
+        "elapsed_s": 2571
+      }
+    },
+    {
+      "hex": "8c056400c60200000000003200ffffff000c0a",
+      "decoded": {
+        "flags": "0x058c",
+        "speed_kmh": 1.0,
+        "distance_m": 710,
+        "incline_pct": 0.0,
+        "ramp_deg": 0.0,
+        "kcal_total": 50,
+        "kcal_per_hour": 65535,
+        "kcal_per_min": 255,
+        "heart_rate": null,
+        "elapsed_s": 2572
+      }
+    },
+    {
+      "hex": "8c056400c60200000000003200ffffff000d0a",
+      "decoded": {
+        "flags": "0x058c",
+        "speed_kmh": 1.0,
+        "distance_m": 710,
+        "incline_pct": 0.0,
+        "ramp_deg": 0.0,
+        "kcal_total": 50,
+        "kcal_per_hour": 65535,
+        "kcal_per_min": 255,
+        "heart_rate": null,
+        "elapsed_s": 2573
+      }
+    }
+  ]
+}

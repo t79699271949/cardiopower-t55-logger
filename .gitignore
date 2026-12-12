@@ -1,0 +1,17 @@
+# сборка
+build/
+*.apk
+*.dex
+
+# ключи подписи — не публикуются
+*.jks
+*.keystore
+
+# python
+__pycache__/
+*.pyc
+
+# локальное
+samples/local/
+.idea/
+*.iml
