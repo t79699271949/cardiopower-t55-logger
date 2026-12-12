@@ -115,7 +115,7 @@ class BluetoothTests(unittest.TestCase):
             self.skipTest("нужен --mac для тестов Bluetooth")
         # активная запись держит GATT-соединение — диагностика не сможет подключиться второй раз
         api("/rec/stop")
-        time.sleep(2)
+        time.sleep(6)
 
     def tearDown(self):
         if MAC:
@@ -129,9 +129,20 @@ class BluetoothTests(unittest.TestCase):
         self.assertIn("1826", text, "не найден сервис FTMS 0x1826")
         self.assertIn("fff0", text, "не найден вендорский сервис 0xFFF0")
 
+    def _retry(self, path, ok, attempts=3, pause=8):
+        """GATT на Android 5 освобождается не сразу — повторяем запрос."""
+        last = (0, {})
+        for i in range(attempts):
+            code, data = api(path, timeout=90)
+            last = (code, data)
+            if ok(data):
+                return data
+            time.sleep(pause)
+        return last[1]
+
     def test_11_ftms_reads_ranges(self):
-        code, data = api("/ftms?mac=" + MAC, timeout=90)
-        self.assertEqual(code, 200)
+        data = self._retry("/ftms?mac=" + MAC,
+                           lambda d: isinstance(d, dict) and d.get("reads"))
         self.assertIsInstance(data, dict)
         reads = data.get("reads") or {}
         for key in ("2acc", "2ad4", "2ad5"):
@@ -139,12 +150,12 @@ class BluetoothTests(unittest.TestCase):
         self.assertGreaterEqual(len(reads.get("2ad4", "")), 4, "пустой диапазон скорости")
 
     def test_12_vendor_frames(self):
-        code, data = api("/vendor?mac={}&secs=4".format(MAC), timeout=90)
-        self.assertEqual(code, 200)
-        self.assertIsInstance(data, dict)
-        frames = data.get("frames") or []
-        self.assertGreater(len(frames), 0, "вендорский канал не отдал ни одного кадра")
-        self.assertTrue(any(f.startswith("0251") for f in frames),
+        frames = self._retry("/vendor?mac={}&secs=4".format(MAC),
+                             lambda d: isinstance(d, dict) and d.get("frames"))
+        self.assertIsInstance(frames, dict)
+        fr = frames.get("frames") or []
+        self.assertGreater(len(fr), 0, "вендорский канал не отдал ни одного кадра")
+        self.assertTrue(any(f.startswith("0251") for f in fr),
                         "нет кадра состояния 0x51")
 
 

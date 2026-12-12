@@ -28,7 +28,7 @@ mkdir -p build/classes build/dex
 "$BT/d8.bat" --min-api 21 --lib "$AJ" --output build/dex $(find build/classes -name "*.class") 2>&1 | tail -2
 
 "$BT/aapt2.exe" link -o build/base.apk -I "$AJ" --manifest AndroidManifest.xml \
-    --min-sdk-version 21 --target-sdk-version 21 2>&1 | head -3
+    --min-sdk-version 21 --target-sdk-version 23 2>&1 | head -3
 
 python - << 'PY'
 import zipfile, shutil

@@ -308,6 +308,42 @@ public class MainActivity extends Activity {
         return "";
     }
 
+    /** На Android 6+ запись файлов и BLE-скан требуют разрешений в рантайме. */
+    private void askPermissions() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT < 23) return;
+            java.util.List<String> need = new java.util.ArrayList<String>();
+            if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                need.add(android.Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            }
+            if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                need.add(android.Manifest.permission.ACCESS_COARSE_LOCATION);
+            }
+            if (!need.isEmpty()) {
+                log("APP", "запрашиваю разрешения: " + need);
+                requestPermissions(need.toArray(new String[need.size()]), 1001);
+            }
+        } catch (Exception e) {
+            log("APP", "ошибка запроса разрешений: " + e);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        try {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < perms.length; i++) {
+                sb.append(perms[i]).append("=").append(
+                        res[i] == android.content.pm.PackageManager.PERMISSION_GRANTED ? "да" : "нет")
+                        .append(" ");
+            }
+            log("APP", "ответ на разрешения: " + sb);
+        } catch (Exception ignored) {}
+    }
+
     private String savedMac() {
         String m = null;
         try {
@@ -2085,6 +2121,7 @@ public class MainActivity extends Activity {
             }
         });
         log("APP", "старт приложения");
+        askPermissions();
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
